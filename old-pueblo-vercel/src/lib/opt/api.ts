@@ -1230,7 +1230,7 @@ export const setRegistration = createServerFn({ method: "POST" })
       set status = excluded.status,
           dropped_at = null,
           faction = excluded.faction,
-          prefer = case when ${data.prefer} is null then registrations.prefer else excluded.prefer end
+          prefer = case when ${data.prefer}::text is null then registrations.prefer else excluded.prefer end
     `;
     return { ok: true };
   });
