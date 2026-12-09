@@ -46,7 +46,19 @@ export type DeskEvent = {
   bcpEventId: string;
   clockKind: ClockKind;
   breakMinutes: number;
+  /** Player ids picked after the tournament closes; "" when not picked yet. */
+  awards: EventAwards;
 };
+
+export type AwardKey = "winner" | "bestArmy" | "bestModel" | "sportsmanship";
+export type EventAwards = Record<AwardKey, string>;
+
+export const AWARDS: { key: AwardKey; label: string }[] = [
+  { key: "winner", label: "Tournament winner" },
+  { key: "bestArmy", label: "Best painted army" },
+  { key: "bestModel", label: "Best painted model" },
+  { key: "sportsmanship", label: "Best sportsmanship" },
+];
 
 export type Player = {
   id: string;

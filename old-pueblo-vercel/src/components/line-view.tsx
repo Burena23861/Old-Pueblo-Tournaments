@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { dropPlayer, pullBcpRoster, addPlayer, closeEvent, deleteEvent } from "@/lib/opt/api";
-import { formatDay } from "@/lib/opt/logic";
-import type { Desk, DeskEvent, SeatOffer } from "@/lib/opt/types";
+import { dropPlayer, pullBcpRoster, addPlayer, closeEvent, deleteEvent, setAward } from "@/lib/opt/api";
+import { eventRecord, formatDay } from "@/lib/opt/logic";
+import type { AwardKey, Desk, DeskEvent, SeatOffer } from "@/lib/opt/types";
+import { AWARDS } from "@/lib/opt/types";
 import { act } from "@/components/act";
 import { FactionSelect } from "@/components/faction-select";
 import { EditEvent } from "@/components/new-event";
@@ -56,6 +57,7 @@ function TournamentList({
       <ul className="space-y-2">
         {events.map((item) => {
           const players = desk.registrations.filter((reg) => reg.eventId === item.id && reg.status === "registered").length;
+          const winner = item.awards.winner ? desk.players.find((player) => player.id === item.awards.winner) : undefined;
           return (
             <li key={item.id}>
               <button
@@ -70,6 +72,7 @@ function TournamentList({
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
+                  {winner ? <span className="mt-1 block text-sm font-medium text-accent">Winner: {winner.displayName}</span> : null}
                 </span>
                 <Status status={item.status} />
               </button>
@@ -197,6 +200,7 @@ function TournamentDetail({
           <p className="mt-2 text-sm text-subtle">Removes this tournament, its pairings, scores, cards, and proxies.</p>
         ) : null}
       </section>
+      {closed ? <Awards desk={desk} event={event} refresh={refresh} /> : null}
       <EditEvent open={editing} onOpenChange={setEditing} event={event} players={desk.players} refresh={refresh} />
       <section className="rounded-3xl border border-line bg-surface p-4">
         <h2 className="font-medium text-fg">Best Coast Pairings</h2>
@@ -413,5 +417,61 @@ function WaitlistForm({
         </Button>
       </form>
     </Sheet>
+  );
+}
+
+/** Shown once a tournament is closed: the TO picks the winner and the three side awards. */
+function Awards({ desk, event, refresh }: { desk: Desk; event: DeskEvent; refresh: () => void }) {
+  const [saving, setSaving] = useState<AwardKey | null>(null);
+  // Everyone who played: still registered at the end, or dropped partway through.
+  const field = desk.registrations
+    .filter((reg) => reg.eventId === event.id && reg.status !== "waitlist")
+    .flatMap((reg) => {
+      const player = desk.players.find((item) => item.id === reg.playerId);
+      // The faction they played here, else their usual one.
+      return player ? [{ id: player.id, name: player.displayName, faction: reg.faction || player.faction }] : [];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return (
+    <section className="rounded-3xl border border-line bg-surface p-4">
+      <h2 className="font-medium text-fg">Awards</h2>
+      <p className="mt-1 text-sm leading-relaxed text-muted">
+        Pick who took each award. Records shown are wins–losses–draws at this tournament.
+      </p>
+      {field.length === 0 ? (
+        <p className="mt-3 text-sm text-subtle">No players were registered for this tournament.</p>
+      ) : (
+        <div className="mt-3 space-y-3">
+          {AWARDS.map((award) => (
+            <label key={award.key} className="block text-sm font-medium text-muted">
+              {award.label}
+              <select
+                value={event.awards[award.key]}
+                disabled={saving === award.key}
+                onChange={(input) => {
+                  const playerId = input.target.value;
+                  setSaving(award.key);
+                  void act(
+                    () => setAward({ data: { eventId: event.id, award: award.key, playerId } }),
+                    refresh,
+                    playerId ? `${award.label} saved` : `${award.label} cleared`,
+                  ).finally(() => setSaving(null));
+                }}
+                className="mt-1.5 h-11 w-full rounded-xl border border-line bg-bg px-3 text-base text-fg"
+              >
+                <option value="">Not picked yet</option>
+                {field.map((player) => (
+                  <option key={player.id} value={player.id}>
+                    {player.name}
+                    {player.faction ? ` · ${player.faction}` : ""} ({eventRecord(desk.matches, event.id, player.id)})
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

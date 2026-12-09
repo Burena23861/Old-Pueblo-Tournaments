@@ -25,6 +25,7 @@ import type {
   SeatOffer,
   TimerStatus,
   ToLogin,
+  AwardKey,
 } from "./types";
 import { forceDisposition } from "./types";
 
@@ -141,6 +142,12 @@ function mapEvent(row: Record<string, unknown>): DeskEvent {
       ? text(row.clock_kind)
       : "round") as ClockKind,
     breakMinutes: Math.max(1, num(row.break_minutes) || 60),
+    awards: {
+      winner: text(row.award_winner),
+      bestArmy: text(row.award_best_army),
+      bestModel: text(row.award_best_model),
+      sportsmanship: text(row.award_sportsmanship),
+    },
   };
 }
 
@@ -823,6 +830,47 @@ export const closeEvent = createServerFn({ method: "POST" })
       insert into notices (id, user_id, event_id, channel, body)
       values (${uid("nt")}, ${context.userId}, ${data}, ${"desk"}, ${`${text(event.name)} is closed. The roster is locked.`})
     `;
+    return { ok: true };
+  });
+
+/** Pick (or clear, with playerId "") one award for a closed tournament. */
+export const setAward = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: unknown) => {
+    const body = obj(data);
+    const award = reqString(body, "award", 20);
+    if (award !== "winner" && award !== "bestArmy" && award !== "bestModel" && award !== "sportsmanship") {
+      throw new Error("Unknown award");
+    }
+    return {
+      eventId: reqString(body, "eventId", 80),
+      award: award as AwardKey,
+      playerId: optString(body, "playerId", 80),
+    };
+  })
+  .handler(async ({ context, data }) => {
+    const sql = await db();
+    const event = await mustEvent(sql, context.userId, data.eventId);
+    if (text(event.status) !== "complete") throw new Error("Close the tournament before picking awards.");
+    if (data.playerId) {
+      const played = await sql<Record<string, unknown>>`
+        select 1 from registrations
+        where event_id = ${data.eventId} and player_id = ${data.playerId} and user_id = ${context.userId}
+          and status <> 'waitlist'
+        limit 1
+      `;
+      if (!played[0]) throw new Error("That player wasn't in this tournament.");
+    }
+    const where = { id: data.eventId, user: context.userId };
+    if (data.award === "winner") {
+      await sql`update events set award_winner = ${data.playerId} where id = ${where.id} and user_id = ${where.user}`;
+    } else if (data.award === "bestArmy") {
+      await sql`update events set award_best_army = ${data.playerId} where id = ${where.id} and user_id = ${where.user}`;
+    } else if (data.award === "bestModel") {
+      await sql`update events set award_best_model = ${data.playerId} where id = ${where.id} and user_id = ${where.user}`;
+    } else {
+      await sql`update events set award_sportsmanship = ${data.playerId} where id = ${where.id} and user_id = ${where.user}`;
+    }
     return { ok: true };
   });
 
