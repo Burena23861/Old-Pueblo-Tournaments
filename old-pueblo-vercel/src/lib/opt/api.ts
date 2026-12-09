@@ -27,7 +27,7 @@ import type {
   ToLogin,
   AwardKey,
 } from "./types";
-import { forceDisposition } from "./types";
+import { AWARDS, PLACINGS, forceDisposition } from "./types";
 
 function num(value: unknown) {
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -144,6 +144,8 @@ function mapEvent(row: Record<string, unknown>): DeskEvent {
     breakMinutes: Math.max(1, num(row.break_minutes) || 60),
     awards: {
       winner: text(row.award_winner),
+      second: text(row.award_second),
+      third: text(row.award_third),
       bestArmy: text(row.award_best_army),
       bestModel: text(row.award_best_model),
       sportsmanship: text(row.award_sportsmanship),
@@ -839,9 +841,7 @@ export const setAward = createServerFn({ method: "POST" })
   .validator((data: unknown) => {
     const body = obj(data);
     const award = reqString(body, "award", 20);
-    if (award !== "winner" && award !== "bestArmy" && award !== "bestModel" && award !== "sportsmanship") {
-      throw new Error("Unknown award");
-    }
+    if (!AWARDS.some((item) => item.key === award)) throw new Error("Unknown award");
     return {
       eventId: reqString(body, "eventId", 80),
       award: award as AwardKey,
@@ -860,10 +860,23 @@ export const setAward = createServerFn({ method: "POST" })
         limit 1
       `;
       if (!played[0]) throw new Error("That player wasn't in this tournament.");
+      // One finishing place per player: they can't be both 1st and 2nd.
+      if (PLACINGS.includes(data.award)) {
+        const awards = mapEvent(event).awards;
+        const clash = PLACINGS.find((place) => place !== data.award && awards[place] === data.playerId);
+        if (clash) {
+          const label = AWARDS.find((item) => item.key === clash)?.label ?? "another place";
+          throw new Error(`That player is already ${label}.`);
+        }
+      }
     }
     const where = { id: data.eventId, user: context.userId };
     if (data.award === "winner") {
       await sql`update events set award_winner = ${data.playerId} where id = ${where.id} and user_id = ${where.user}`;
+    } else if (data.award === "second") {
+      await sql`update events set award_second = ${data.playerId} where id = ${where.id} and user_id = ${where.user}`;
+    } else if (data.award === "third") {
+      await sql`update events set award_third = ${data.playerId} where id = ${where.id} and user_id = ${where.user}`;
     } else if (data.award === "bestArmy") {
       await sql`update events set award_best_army = ${data.playerId} where id = ${where.id} and user_id = ${where.user}`;
     } else if (data.award === "bestModel") {

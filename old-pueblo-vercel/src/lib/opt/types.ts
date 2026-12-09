@@ -50,11 +50,16 @@ export type DeskEvent = {
   awards: EventAwards;
 };
 
-export type AwardKey = "winner" | "bestArmy" | "bestModel" | "sportsmanship";
+export type AwardKey = "winner" | "second" | "third" | "bestArmy" | "bestModel" | "sportsmanship";
 export type EventAwards = Record<AwardKey, string>;
 
+/** The finishing places: one player can hold only one of these per tournament. */
+export const PLACINGS: AwardKey[] = ["winner", "second", "third"];
+
 export const AWARDS: { key: AwardKey; label: string }[] = [
-  { key: "winner", label: "Tournament winner" },
+  { key: "winner", label: "1st place (tournament winner)" },
+  { key: "second", label: "2nd place" },
+  { key: "third", label: "3rd place" },
   { key: "bestArmy", label: "Best painted army" },
   { key: "bestModel", label: "Best painted model" },
   { key: "sportsmanship", label: "Best sportsmanship" },

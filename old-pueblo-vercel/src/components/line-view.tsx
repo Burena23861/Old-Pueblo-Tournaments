@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { dropPlayer, pullBcpRoster, addPlayer, closeEvent, deleteEvent, setAward } from "@/lib/opt/api";
 import { eventRecord, formatDay } from "@/lib/opt/logic";
 import type { AwardKey, Desk, DeskEvent, SeatOffer } from "@/lib/opt/types";
-import { AWARDS } from "@/lib/opt/types";
+import { AWARDS, PLACINGS } from "@/lib/opt/types";
 import { act } from "@/components/act";
 import { FactionSelect } from "@/components/faction-select";
 import { EditEvent } from "@/components/new-event";
@@ -57,7 +57,12 @@ function TournamentList({
       <ul className="space-y-2">
         {events.map((item) => {
           const players = desk.registrations.filter((reg) => reg.eventId === item.id && reg.status === "registered").length;
-          const winner = item.awards.winner ? desk.players.find((player) => player.id === item.awards.winner) : undefined;
+          const nameOf = (id: string) => (id ? desk.players.find((player) => player.id === id)?.displayName : undefined);
+          const podium = [
+            ["1st", nameOf(item.awards.winner)],
+            ["2nd", nameOf(item.awards.second)],
+            ["3rd", nameOf(item.awards.third)],
+          ].filter((entry): entry is [string, string] => Boolean(entry[1]));
           return (
             <li key={item.id}>
               <button
@@ -72,7 +77,11 @@ function TournamentList({
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
-                  {winner ? <span className="mt-1 block text-sm font-medium text-accent">Winner: {winner.displayName}</span> : null}
+                  {podium.length ? (
+                    <span className="mt-1 block text-sm font-medium text-accent">
+                      {podium.map(([place, name]) => `${place} ${name}`).join(" · ")}
+                    </span>
+                  ) : null}
                 </span>
                 <Status status={item.status} />
               </button>
@@ -437,7 +446,8 @@ function Awards({ desk, event, refresh }: { desk: Desk; event: DeskEvent; refres
     <section className="rounded-3xl border border-line bg-surface p-4">
       <h2 className="font-medium text-fg">Awards</h2>
       <p className="mt-1 text-sm leading-relaxed text-muted">
-        Pick who took each award. Records shown are wins–losses–draws at this tournament.
+        Pick who took each award. Records shown are wins–losses–draws at this tournament. A player can hold only one of
+        1st, 2nd, and 3rd.
       </p>
       {field.length === 0 ? (
         <p className="mt-3 text-sm text-subtle">No players were registered for this tournament.</p>
@@ -461,12 +471,18 @@ function Awards({ desk, event, refresh }: { desk: Desk; event: DeskEvent; refres
                 className="mt-1.5 h-11 w-full rounded-xl border border-line bg-bg px-3 text-base text-fg"
               >
                 <option value="">Not picked yet</option>
-                {field.map((player) => (
+                {field
+                  .filter(
+                    (player) =>
+                      !PLACINGS.includes(award.key) ||
+                      !PLACINGS.some((place) => place !== award.key && event.awards[place] === player.id),
+                  )
+                  .map((player) => (
                   <option key={player.id} value={player.id}>
                     {player.name}
                     {player.faction ? ` · ${player.faction}` : ""} ({eventRecord(desk.matches, event.id, player.id)})
                   </option>
-                ))}
+                  ))}
               </select>
             </label>
           ))}
