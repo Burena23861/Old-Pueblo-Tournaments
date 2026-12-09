@@ -1,0 +1,417 @@
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { dropPlayer, pullBcpRoster, addPlayer, closeEvent, deleteEvent } from "@/lib/opt/api";
+import { formatDay } from "@/lib/opt/logic";
+import type { Desk, DeskEvent, SeatOffer } from "@/lib/opt/types";
+import { act } from "@/components/act";
+import { FactionSelect } from "@/components/faction-select";
+import { EditEvent } from "@/components/new-event";
+import { Badge, Button, Field, Sheet } from "@/components/ui";
+
+export function LineView({
+  desk,
+  refresh,
+  onAdd,
+}: {
+  desk: Desk;
+  event?: DeskEvent | null;
+  refresh: () => void;
+  onAdd: () => void;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const chosen = desk.events.find((item) => item.id === selectedId) ?? null;
+  if (!chosen) return <TournamentList desk={desk} onAdd={onAdd} onOpen={setSelectedId} />;
+  return (
+    <TournamentDetail
+      key={chosen.id}
+      desk={desk}
+      event={chosen}
+      refresh={refresh}
+      onAdd={onAdd}
+      onBack={() => setSelectedId(null)}
+    />
+  );
+}
+
+function TournamentList({
+  desk,
+  onAdd,
+  onOpen,
+}: {
+  desk: Desk;
+  onAdd: () => void;
+  onOpen: (id: string) => void;
+}) {
+  const order = { live: 0, upcoming: 1, complete: 2 };
+  const events = [...desk.events].sort((a, b) => order[a.status] - order[b.status] || (a.startsOn ?? "").localeCompare(b.startsOn ?? ""));
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-display text-3xl text-fg">Tournaments</h2>
+        <Button variant="ghost" onClick={onAdd}>
+          Add
+        </Button>
+      </div>
+      {events.length === 0 ? <p className="text-sm text-subtle">No tournaments yet.</p> : null}
+      <ul className="space-y-2">
+        {events.map((item) => {
+          const players = desk.registrations.filter((reg) => reg.eventId === item.id && reg.status === "registered").length;
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                onClick={() => onOpen(item.id)}
+                className="flex w-full items-center gap-3 rounded-3xl border border-line bg-surface p-4 text-left"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium text-fg">{item.name}</span>
+                  <span className="mt-1 block text-sm text-muted">
+                    {[formatDay(item.startsOn), item.venue, item.host, `${players}/${item.registrationCap}`, item.currentRound > 0 ? `Round ${item.currentRound} of ${item.roundCount}` : `${item.roundCount} rounds`]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </span>
+                <Status status={item.status} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function Status({ status }: { status: DeskEvent["status"] }) {
+  const label = status === "complete" ? "Closed" : status === "live" ? "Live" : "Upcoming";
+  const tone = status === "live" ? "ok" : status === "complete" ? "neutral" : "warn";
+  return <Badge tone={tone}>{label}</Badge>;
+}
+
+function TournamentDetail({
+  desk,
+  event,
+  refresh,
+  onAdd,
+  onBack,
+}: {
+  desk: Desk;
+  event: DeskEvent;
+  refresh: () => void;
+  onAdd: () => void;
+  onBack: () => void;
+}) {
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [offer, setOffer] = useState<SeatOffer | null>(null);
+  const [link, setLink] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const regs = desk.registrations.filter((reg) => reg.eventId === event.id);
+  const active = regs.filter((reg) => reg.status === "registered");
+  const waiting = regs.filter((reg) => reg.status === "waitlist");
+  const dropped = regs.filter((reg) => reg.status === "dropped");
+  const notices = desk.notices.filter((notice) => notice.eventId === event.id);
+  const closed = event.status === "complete";
+
+  useEffect(() => {
+    setLink(event.bcpEventId ? `https://www.bestcoastpairings.com/event/${event.bcpEventId}` : "");
+  }, [event.id, event.bcpEventId]);
+
+  return (
+    <div className="space-y-4">
+      <button type="button" className="text-sm text-muted" onClick={onBack}>
+        All tournaments
+      </button>
+      <section className="rounded-3xl border border-line bg-surface p-4">
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <p className="text-sm text-muted">Field</p>
+            <p className="font-display text-4xl tabular-nums text-fg">
+              {active.length}
+              <span className="text-2xl text-subtle">/{event.registrationCap}</span>
+            </p>
+          </div>
+          <div className="flex flex-col gap-2">
+            {closed ? null : (
+              <Button variant="ghost" onClick={() => setEditing(true)}>
+                Edit
+              </Button>
+            )}
+            <Button variant="ghost" onClick={onAdd}>
+              Add tournament
+            </Button>
+          </div>
+        </div>
+        <p className="mt-2 text-sm text-muted">
+          {waiting.length} waiting · {dropped.length} dropped · {event.roundCount} rounds
+          {event.host ? ` · ${event.host}` : ""}
+          {closed ? " · Closed" : ""}
+        </p>
+        {closed ? (
+          <p className="mt-3 text-sm text-subtle">This tournament is closed. Players stay as they are.</p>
+        ) : (
+          <Button
+            className="mt-3 w-full"
+            variant={closing ? "danger" : "ghost"}
+            disabled={busy}
+            onClick={() => {
+              if (!closing) {
+                setClosing(true);
+                return;
+              }
+              setClosing(false);
+              setBusy(true);
+              void act(() => closeEvent({ data: { eventId: event.id } }), refresh, "Tournament closed").finally(() =>
+                setBusy(false),
+              );
+            }}
+          >
+            {closing ? "Confirm close" : "Close tournament"}
+          </Button>
+        )}
+        {closing ? (
+          <p className="mt-2 text-sm text-subtle">Players can no longer be added or dropped.</p>
+        ) : null}
+        <Button
+          className="mt-2 w-full"
+          variant={deleting ? "danger" : "ghost"}
+          disabled={busy}
+          onClick={() => {
+            if (!deleting) {
+              setDeleting(true);
+              return;
+            }
+            setBusy(true);
+            void act(() => deleteEvent({ data: { eventId: event.id } }), refresh, "Tournament deleted")
+              .then((saved) => {
+                if (saved) onBack();
+              })
+              .finally(() => setBusy(false));
+          }}
+        >
+          {deleting ? "Confirm delete" : "Delete tournament"}
+        </Button>
+        {deleting ? (
+          <p className="mt-2 text-sm text-subtle">Removes this tournament, its pairings, scores, cards, and proxies.</p>
+        ) : null}
+      </section>
+      <EditEvent open={editing} onOpenChange={setEditing} event={event} players={desk.players} refresh={refresh} />
+      <section className="rounded-3xl border border-line bg-surface p-4">
+        <h2 className="font-medium text-fg">Best Coast Pairings</h2>
+        <p className="mt-1 text-sm leading-relaxed text-muted">
+          Link the BCP event and pull the roster. Names, factions, drops, and list links come across. Scores stay on Current.
+        </p>
+        <form
+          className="mt-3 space-y-3"
+          onSubmit={async (submit) => {
+            submit.preventDefault();
+            setBusy(true);
+            const result = await act(() => pullBcpRoster({ data: { eventId: event.id, link } }), refresh);
+            setBusy(false);
+            if (!result) return;
+            toast(
+              result.players
+                ? `Linked. ${result.players} players on the roster${result.created ? `, ${result.created} new` : ""}.`
+                : "Linked, but that roster was empty.",
+            );
+          }}
+        >
+          <Field
+            label="Event link"
+            value={link}
+            placeholder="https://www.bestcoastpairings.com/event/…"
+            onChange={(input) => setLink(input.target.value)}
+            required
+          />
+          <Button type="submit" disabled={busy || closed} className="w-full">
+            {closed ? "Roster locked" : event.bcpEventId ? "Pull roster" : "Link and pull roster"}
+          </Button>
+        </form>
+      </section>
+      {offer ? (
+        <section className="rounded-3xl border border-line bg-surface p-4">
+          <p className="text-sm text-muted">Seat offered to</p>
+          <h2 className="font-display text-3xl text-fg">{offer.name}</h2>
+          <p className="mt-2 text-sm leading-relaxed text-fg">{offer.body}</p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <a
+              className="inline-flex h-11 items-center justify-center rounded-xl bg-accent text-sm font-medium text-accent-fg"
+              href={`mailto:${offer.email}?subject=${encodeURIComponent("A seat opened")}&body=${encodeURIComponent(offer.body)}`}
+            >
+              Email
+            </a>
+            <a
+              className="inline-flex h-11 items-center justify-center rounded-xl border border-line text-sm font-medium text-fg"
+              href={`sms:?&body=${encodeURIComponent(offer.body)}`}
+            >
+              Text
+            </a>
+          </div>
+        </section>
+      ) : null}
+      <section className="space-y-2">
+        <h2 className="px-1 text-sm font-medium text-muted">Registered</h2>
+        {active.map((reg) => {
+          const player = desk.players.find((item) => item.id === reg.playerId);
+          if (!player) return null;
+          return (
+            <article key={reg.id} className="flex items-center gap-3 rounded-3xl border border-line bg-surface p-4">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium text-fg">{player.displayName}</p>
+                <p className="text-sm text-muted">{reg.faction || player.faction}</p>
+              </div>
+              <Button
+                variant={confirmId === player.id ? "danger" : "ghost"}
+                disabled={closed}
+                onClick={async () => {
+                  if (confirmId !== player.id) {
+                    setConfirmId(player.id);
+                    return;
+                  }
+                  const result = await act(
+                    () => dropPlayer({ data: { eventId: event.id, playerId: player.id } }),
+                    refresh,
+                  );
+                  setConfirmId(null);
+                  if (result?.promoted) {
+                    setOffer(result.promoted);
+                    toast(`Seat offered to ${result.promoted.name}`);
+                  } else if (result) toast("Dropped. The waitlist is empty.");
+                }}
+              >
+                {confirmId === player.id ? "Confirm drop" : "Drop"}
+              </Button>
+            </article>
+          );
+        })}
+      </section>
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-3 px-1">
+          <h2 className="text-sm font-medium text-muted">Waitlist</h2>
+          {closed ? null : (
+            <button type="button" className="text-sm text-fg" onClick={() => setAdding(true)}>
+              Add player
+            </button>
+          )}
+        </div>
+        {waiting.length === 0 ? <p className="text-sm text-subtle">No one is waiting.</p> : null}
+        {waiting.map((reg, index) => {
+          const player = desk.players.find((item) => item.id === reg.playerId);
+          if (!player) return null;
+          return (
+            <article key={reg.id} className="flex items-center gap-3 rounded-3xl border border-line bg-surface p-4">
+              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-raised tabular-nums text-fg">{index + 1}</span>
+              <div className="min-w-0 flex-1">
+                <p className="font-medium text-fg">{player.displayName}</p>
+                <p className="text-sm text-muted">{reg.faction || player.faction || "No faction"}</p>
+                <p className="text-sm text-subtle">{[player.email, player.phone].filter(Boolean).join(" · ") || "No contact"}</p>
+              </div>
+              <Button
+                variant={confirmId === player.id ? "danger" : "ghost"}
+                disabled={closed}
+                onClick={async () => {
+                  if (confirmId !== player.id) {
+                    setConfirmId(player.id);
+                    return;
+                  }
+                  const result = await act(
+                    () => dropPlayer({ data: { eventId: event.id, playerId: player.id } }),
+                    refresh,
+                    "Removed from the waitlist",
+                  );
+                  setConfirmId(null);
+                  if (result) setOffer(null);
+                }}
+              >
+                {confirmId === player.id ? "Confirm drop" : "Drop"}
+              </Button>
+            </article>
+          );
+        })}
+      </section>
+      <WaitlistForm
+        open={adding}
+        event={event}
+        refresh={refresh}
+        onOpenChange={setAdding}
+      />
+      <section className="space-y-2">
+        <h2 className="px-1 text-sm font-medium text-muted">Notices</h2>
+        {notices.length === 0 ? <p className="text-sm text-subtle">Drops and clock notices land here.</p> : null}
+        {notices.map((notice) => (
+          <article key={notice.id} className="rounded-3xl border border-line bg-surface p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-medium text-fg">{notice.playerName || notice.channel}</p>
+              <Badge tone="neutral">{notice.channel}</Badge>
+            </div>
+            <p className="mt-2 text-sm text-muted">{notice.body}</p>
+            <button
+              type="button"
+              className="mt-2 h-11 text-sm text-muted"
+              onClick={async () => {
+                await navigator.clipboard.writeText(notice.body);
+                toast("Notice copied");
+              }}
+            >
+              Copy
+            </button>
+          </article>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+function WaitlistForm({
+  open,
+  onOpenChange,
+  event,
+  refresh,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  event: DeskEvent;
+  refresh: () => void;
+}) {
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [faction, setFaction] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} title="Add to the waitlist">
+      <form
+        className="space-y-3"
+        onSubmit={async (submit) => {
+          submit.preventDefault();
+          setBusy(true);
+          const saved = await act(
+            () =>
+              addPlayer({
+                data: { displayName, email, phone, faction, eventId: event.id, waitlist: true },
+              }),
+            refresh,
+            "Added to the waitlist",
+          );
+          setBusy(false);
+          if (!saved) return;
+          setDisplayName("");
+          setEmail("");
+          setPhone("");
+          setFaction("");
+          onOpenChange(false);
+        }}
+      >
+        <Field label="Name" value={displayName} onChange={(input) => setDisplayName(input.target.value)} required />
+        <Field label="Email" type="email" value={email} onChange={(input) => setEmail(input.target.value)} />
+        <Field label="Phone" type="tel" value={phone} onChange={(input) => setPhone(input.target.value)} />
+        <FactionSelect game={event.game} value={faction} onChange={setFaction} required />
+        <Button type="submit" disabled={busy} className="w-full">
+          Add to waitlist
+        </Button>
+      </form>
+    </Sheet>
+  );
+}

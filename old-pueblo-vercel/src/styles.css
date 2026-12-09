@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #10110f;
+  --color-surface: #181a17;
+  --color-raised: #23261f;
+  --color-fg: #ece8e1;
+  --color-muted: #a8a296;
+  --color-subtle: #7c776e;
+  --color-line: #32352e;
+  --color-accent: #d9d3c7;
+  --color-accent-fg: #161713;
+  --color-danger: #e07a72;
+  --color-warn: #e0b15a;
+  --color-ok: #8eae86;
+  --font-sans: "Outfit", "Avenir Next", "Segoe UI", sans-serif;
+  --font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root {
+  color-scheme: dark;
+  --normal-bg: #181a17;
+  --normal-text: #ece8e1;
+  --normal-border: #32352e;
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button {
+    transition:
+      transform 150ms var(--ease-smooth),
+      opacity 150ms var(--ease-smooth),
+      background-color 150ms var(--ease-smooth);
+  }
+
+  button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+}
+
+@media (max-width: 767px) {
+  .user-slot > div > span.text-sm {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opt-motion,
+  button {
+    transition: none;
+  }
+}
