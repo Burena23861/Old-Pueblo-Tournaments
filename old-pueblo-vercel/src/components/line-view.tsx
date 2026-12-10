@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { dropPlayer, pullBcpRoster, addPlayer, closeEvent, deleteEvent } from "@/lib/opt/api";
-import { formatDay } from "@/lib/opt/logic";
-import type { Desk, DeskEvent, SeatOffer } from "@/lib/opt/types";
+import { dropPlayer, pullBcpRoster, addPlayer, closeEvent, deleteEvent, setAward } from "@/lib/opt/api";
+import { eventRecord, formatDay } from "@/lib/opt/logic";
+import type { AwardKey, Desk, DeskEvent, SeatOffer } from "@/lib/opt/types";
+import { AWARDS, PLACINGS } from "@/lib/opt/types";
 import { act } from "@/components/act";
 import { FactionSelect } from "@/components/faction-select";
 import { EditEvent } from "@/components/new-event";
@@ -56,6 +57,12 @@ function TournamentList({
       <ul className="space-y-2">
         {events.map((item) => {
           const players = desk.registrations.filter((reg) => reg.eventId === item.id && reg.status === "registered").length;
+          const nameOf = (id: string) => (id ? desk.players.find((player) => player.id === id)?.displayName : undefined);
+          const podium = [
+            ["1st", nameOf(item.awards.winner)],
+            ["2nd", nameOf(item.awards.second)],
+            ["3rd", nameOf(item.awards.third)],
+          ].filter((entry): entry is [string, string] => Boolean(entry[1]));
           return (
             <li key={item.id}>
               <button
@@ -70,6 +77,11 @@ function TournamentList({
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
+                  {podium.length ? (
+                    <span className="mt-1 block text-sm font-medium text-accent">
+                      {podium.map(([place, name]) => `${place} ${name}`).join(" · ")}
+                    </span>
+                  ) : null}
                 </span>
                 <Status status={item.status} />
               </button>
@@ -197,6 +209,8 @@ function TournamentDetail({
           <p className="mt-2 text-sm text-subtle">Removes this tournament, its pairings, scores, cards, and proxies.</p>
         ) : null}
       </section>
+      {closed ? <Awards desk={desk} event={event} refresh={refresh} /> : null}
+      {closed ? <RoundResults desk={desk} event={event} /> : null}
       <EditEvent open={editing} onOpenChange={setEditing} event={event} players={desk.players} refresh={refresh} />
       <section className="rounded-3xl border border-line bg-surface p-4">
         <h2 className="font-medium text-fg">Best Coast Pairings</h2>
@@ -413,5 +427,166 @@ function WaitlistForm({
         </Button>
       </form>
     </Sheet>
+  );
+}
+
+/** Shown once a tournament is closed: the TO picks the winner and the three side awards. */
+function Awards({ desk, event, refresh }: { desk: Desk; event: DeskEvent; refresh: () => void }) {
+  const [saving, setSaving] = useState<AwardKey | null>(null);
+  // Everyone who played: still registered at the end, or dropped partway through.
+  const field = desk.registrations
+    .filter((reg) => reg.eventId === event.id && reg.status !== "waitlist")
+    .flatMap((reg) => {
+      const player = desk.players.find((item) => item.id === reg.playerId);
+      // The faction they played here, else their usual one.
+      return player ? [{ id: player.id, name: player.displayName, faction: reg.faction || player.faction }] : [];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return (
+    <section className="rounded-3xl border border-line bg-surface p-4">
+      <h2 className="font-medium text-fg">Awards</h2>
+      <p className="mt-1 text-sm leading-relaxed text-muted">
+        Pick who took each award. Records shown are wins–losses–draws at this tournament. A player can hold only one of
+        1st, 2nd, and 3rd.
+      </p>
+      {field.length === 0 ? (
+        <p className="mt-3 text-sm text-subtle">No players were registered for this tournament.</p>
+      ) : (
+        <div className="mt-3 space-y-3">
+          {AWARDS.map((award) => (
+            <label key={award.key} className="block text-sm font-medium text-muted">
+              {award.label}
+              <select
+                value={event.awards[award.key]}
+                disabled={saving === award.key}
+                onChange={(input) => {
+                  const playerId = input.target.value;
+                  setSaving(award.key);
+                  void act(
+                    () => setAward({ data: { eventId: event.id, award: award.key, playerId } }),
+                    refresh,
+                    playerId ? `${award.label} saved` : `${award.label} cleared`,
+                  ).finally(() => setSaving(null));
+                }}
+                className="mt-1.5 h-11 w-full rounded-xl border border-line bg-bg px-3 text-base text-fg"
+              >
+                <option value="">Not picked yet</option>
+                {field
+                  .filter(
+                    (player) =>
+                      !PLACINGS.includes(award.key) ||
+                      !PLACINGS.some((place) => place !== award.key && event.awards[place] === player.id),
+                  )
+                  .map((player) => (
+                  <option key={player.id} value={player.id}>
+                    {player.name}
+                    {player.faction ? ` · ${player.faction}` : ""} ({eventRecord(desk.matches, event.id, player.id)})
+                  </option>
+                  ))}
+              </select>
+            </label>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Shown once a tournament is closed: one tab per round with every pairing and its score. */
+function RoundResults({ desk, event }: { desk: Desk; event: DeskEvent }) {
+  const matches = desk.matches.filter((match) => match.eventId === event.id);
+  const rounds = [...new Set(matches.map((match) => match.roundNumber))].sort((a, b) => a - b);
+  const [picked, setPicked] = useState<number | null>(null);
+  const round = picked != null && rounds.includes(picked) ? picked : rounds[0];
+
+  // The faction each player brought to this tournament, else their usual one.
+  const factionOf = (playerId: string | null) => {
+    if (!playerId) return "";
+    const reg = desk.registrations.find((item) => item.eventId === event.id && item.playerId === playerId);
+    return reg?.faction || desk.players.find((player) => player.id === playerId)?.faction || "";
+  };
+  // Victory points taken off by yellow cards in a round (round 1 also holds cards issued before pairing).
+  const penalty = (playerId: string | null, roundNumber: number) =>
+    playerId
+      ? desk.infractions
+          .filter(
+            (card) =>
+              card.eventId === event.id &&
+              card.playerId === playerId &&
+              card.card === "yellow" &&
+              (card.roundNumber === roundNumber || (card.roundNumber == null && roundNumber === 1)),
+          )
+          .reduce((sum, card) => sum + card.points, 0)
+      : 0;
+
+  return (
+    <section className="rounded-3xl border border-line bg-surface p-4">
+      <h2 className="font-medium text-fg">Results</h2>
+      {rounds.length === 0 ? (
+        <p className="mt-2 text-sm text-subtle">No rounds were paired in this tournament.</p>
+      ) : (
+        <>
+          <div role="tablist" aria-label="Rounds" className="-mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-1">
+            {rounds.map((number) => (
+              <button
+                key={number}
+                type="button"
+                role="tab"
+                aria-selected={number === round}
+                onClick={() => setPicked(number)}
+                className={`h-11 shrink-0 rounded-xl border px-4 text-sm font-medium ${
+                  number === round ? "border-transparent bg-fg text-bg" : "border-line text-muted"
+                }`}
+              >
+                Round {number}
+              </button>
+            ))}
+          </div>
+          <ul role="tabpanel" aria-label={`Round ${round}`} className="mt-3 divide-y divide-line">
+            {matches
+              .filter((match) => match.roundNumber === round)
+              .sort((a, b) => a.tableNumber - b.tableNumber)
+              .map((match) => {
+                const bye = !match.playerBId;
+                const sides = [
+                  { id: match.playerAId, name: match.nameA, score: match.scoreA, won: match.result === "a" },
+                  { id: match.playerBId, name: match.nameB ?? "Bye", score: match.scoreB, won: match.result === "b" },
+                ];
+                return (
+                  <li key={match.id} className="py-3">
+                    <p className="text-xs text-subtle">
+                      Table {match.tableNumber}
+                      {match.result === "draw" ? " · Draw" : match.result === "pending" ? " · Not scored" : ""}
+                    </p>
+                    {bye ? (
+                      <p className="mt-1 text-sm text-fg">
+                        <span className="font-medium">{match.nameA}</span> <span className="text-muted">had the bye</span>
+                      </p>
+                    ) : (
+                      sides.map((side) => {
+                        const fine = penalty(side.id, match.roundNumber);
+                        const faction = factionOf(side.id);
+                        return (
+                          <div key={side.id ?? "bye"} className="mt-1 flex items-baseline justify-between gap-3">
+                            <span className="min-w-0">
+                              <span className={side.won ? "font-semibold text-fg" : "text-muted"}>{side.name}</span>
+                              {faction ? <span className="block truncate text-xs text-subtle">{faction}</span> : null}
+                            </span>
+                            <span className="shrink-0 text-right tabular-nums">
+                              <span className={side.won ? "font-semibold text-fg" : "text-muted"}>{side.score}</span>
+                              {fine ? <span className="block text-xs text-warn">−{fine} VP</span> : null}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </li>
+                );
+              })}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }

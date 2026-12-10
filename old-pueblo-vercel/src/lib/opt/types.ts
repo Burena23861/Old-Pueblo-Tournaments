@@ -46,7 +46,24 @@ export type DeskEvent = {
   bcpEventId: string;
   clockKind: ClockKind;
   breakMinutes: number;
+  /** Player ids picked after the tournament closes; "" when not picked yet. */
+  awards: EventAwards;
 };
+
+export type AwardKey = "winner" | "second" | "third" | "bestArmy" | "bestModel" | "sportsmanship";
+export type EventAwards = Record<AwardKey, string>;
+
+/** The finishing places: one player can hold only one of these per tournament. */
+export const PLACINGS: AwardKey[] = ["winner", "second", "third"];
+
+export const AWARDS: { key: AwardKey; label: string }[] = [
+  { key: "winner", label: "1st place (tournament winner)" },
+  { key: "second", label: "2nd place" },
+  { key: "third", label: "3rd place" },
+  { key: "bestArmy", label: "Best painted army" },
+  { key: "bestModel", label: "Best painted model" },
+  { key: "sportsmanship", label: "Best sportsmanship" },
+];
 
 export type Player = {
   id: string;
