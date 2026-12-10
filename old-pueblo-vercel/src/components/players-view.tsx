@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { addPlayer, decideModel, deletePlayer, dropPlayer, issueCard, linkPlayer, removeCard, setCanJudge, setPrefer, setRegistration, updateList } from "@/lib/opt/api";
-import { auditList, categoryLabel, dropRate, kindLabel, playerRecord, recordLine, reputation, YELLOW_REASONS, yellowReason } from "@/lib/opt/logic";
+import { auditList, categoryLabel, dropRate, eventRecord, formatDay, kindLabel, playerRecord, recordLine, reputation, YELLOW_REASONS, yellowReason } from "@/lib/opt/logic";
 import { factionsFor } from "@/lib/opt/factions";
 import type { Desk, DeskEvent, Player } from "@/lib/opt/types";
-import { FORCE_DISPOSITIONS, forceDisposition, type ForceDisposition } from "@/lib/opt/types";
+import { AWARDS, FORCE_DISPOSITIONS, forceDisposition, type ForceDisposition } from "@/lib/opt/types";
 import { act } from "@/components/act";
 import { FactionSelect } from "@/components/faction-select";
 import { ModelArt } from "@/components/model-art";
@@ -490,6 +490,7 @@ function Dossier({
           <p className="mt-2 text-sm text-subtle">Not in {event.name}. Use Tournaments above to add them.</p>
         )}
       </div>
+      <RecentTournaments player={player} desk={desk} />
       <div className="mt-5">
         <h3 className="text-sm font-medium text-muted">Gallery</h3>
         <div className="mt-2 grid grid-cols-3 gap-2">
@@ -675,5 +676,121 @@ function AddPlayer({
         </Button>
       </form>
     </Sheet>
+  );
+}
+
+/** The player's last three tournaments, each with every round they played and the score. */
+function RecentTournaments({ player, desk }: { player: Player; desk: Desk }) {
+  // Tournaments they took part in: registered or dropped (not waitlist), or paired in a round.
+  const played = new Set<string>();
+  for (const reg of desk.registrations) {
+    if (reg.playerId === player.id && reg.status !== "waitlist") played.add(reg.eventId);
+  }
+  for (const match of desk.matches) {
+    if (match.playerAId === player.id || match.playerBId === player.id) played.add(match.eventId);
+  }
+  const recent = desk.events
+    .filter((event) => played.has(event.id))
+    .sort((a, b) => {
+      if (a.startsOn === b.startsOn) return 0;
+      if (!a.startsOn) return 1;
+      if (!b.startsOn) return -1;
+      return b.startsOn.localeCompare(a.startsOn);
+    })
+    .slice(0, 3);
+
+  return (
+    <div className="mt-5">
+      <h3 className="text-sm font-medium text-muted">Recent tournaments</h3>
+      {recent.length === 0 ? (
+        <p className="mt-2 text-sm text-subtle">No tournaments played yet.</p>
+      ) : (
+        <div className="mt-2 space-y-3">
+          {recent.map((event) => {
+            const reg = desk.registrations.find((item) => item.eventId === event.id && item.playerId === player.id);
+            const faction = reg?.faction || player.faction;
+            const awards = AWARDS.filter((award) => event.awards[award.key] === player.id);
+            const rounds = desk.matches
+              .filter((match) => match.eventId === event.id && (match.playerAId === player.id || match.playerBId === player.id))
+              .sort((a, b) => a.roundNumber - b.roundNumber);
+            return (
+              <div key={event.id} className="rounded-2xl border border-line p-3">
+                <p className="font-medium text-fg">{event.name}</p>
+                <p className="text-xs text-subtle">
+                  {[
+                    event.startsOn ? formatDay(event.startsOn) : "",
+                    event.status === "complete" ? "Closed" : event.status === "live" ? "Live" : "Upcoming",
+                    faction,
+                    reg?.status === "dropped" ? "Dropped" : "",
+                    `Record ${eventRecord(desk.matches, event.id, player.id)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+                {awards.length ? (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {awards.map((award) => (
+                      <Badge key={award.key} tone="ok">
+                        {award.label}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : null}
+                {rounds.length === 0 ? (
+                  <p className="mt-2 text-sm text-subtle">No rounds paired.</p>
+                ) : (
+                  <ul className="mt-2 divide-y divide-line">
+                    {rounds.map((match) => {
+                      const isA = match.playerAId === player.id;
+                      const mine = isA ? match.scoreA : match.scoreB;
+                      const theirs = isA ? match.scoreB : match.scoreA;
+                      const opponentId = isA ? match.playerBId : match.playerAId;
+                      const opponent = isA ? match.nameB : match.nameA;
+                      const outcome =
+                        match.result === "pending"
+                          ? "Not scored"
+                          : match.result === "draw"
+                            ? "Draw"
+                            : (match.result === "a") === isA
+                              ? "Win"
+                              : "Loss";
+                      const oppFaction = opponentId
+                        ? desk.registrations.find((item) => item.eventId === event.id && item.playerId === opponentId)?.faction ||
+                          desk.players.find((item) => item.id === opponentId)?.faction ||
+                          ""
+                        : "";
+                      return (
+                        <li key={match.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+                          <span className="min-w-0">
+                            <span className="text-fg">Round {match.roundNumber}</span>
+                            <span className="block truncate text-xs text-subtle">
+                              {opponentId ? `vs ${opponent ?? "Unknown"}${oppFaction ? ` · ${oppFaction}` : ""}` : "Bye"}
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-right">
+                            <span
+                              className={`block text-xs font-medium ${
+                                outcome === "Win" ? "text-ok" : outcome === "Loss" ? "text-danger" : "text-muted"
+                              }`}
+                            >
+                              {outcome}
+                            </span>
+                            {opponentId && match.result !== "pending" ? (
+                              <span className="tabular-nums text-fg">
+                                {mine}–{theirs}
+                              </span>
+                            ) : null}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }

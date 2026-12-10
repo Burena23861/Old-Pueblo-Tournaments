@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gavel, LayoutDashboard, ListOrdered, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { UserButton } from "@/lib/auth/gates";
+import { AdminAccounts } from "@/components/accounts-sheet";
 import { useCurrentUser } from "@/lib/auth/use-current-user";
 import { checkInTo, endClock, loadDesk, markWarning } from "@/lib/opt/api";
 import { eventRemaining } from "@/lib/opt/logic";
@@ -121,8 +122,11 @@ export function Console() {
             </div>
             <ToLog logins={desk.logins} refresh={refresh} />
           </div>
-          <div className="user-slot shrink-0">
-            <UserButton />
+          <div className="flex shrink-0 items-center gap-2">
+            <AdminAccounts />
+            <div className="user-slot">
+              <UserButton />
+            </div>
           </div>
         </header>
         {event ? <RoundWatch event={event} refresh={refresh} /> : null}
