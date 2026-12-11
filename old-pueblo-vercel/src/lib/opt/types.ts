@@ -48,6 +48,8 @@ export type DeskEvent = {
   breakMinutes: number;
   /** Player ids picked after the tournament closes; "" when not picked yet. */
   awards: EventAwards;
+  /** Players judging this tournament (ids of players marked Judge). */
+  judgeIds: string[];
 };
 
 export type AwardKey = "winner" | "second" | "third" | "bestArmy" | "bestModel" | "sportsmanship";
@@ -179,7 +181,11 @@ export type Desk = {
   notices: Notice[];
   rounds: DeskRound[];
   logins: ToLogin[];
+  /** Approved accounts (and the admin): the people who can run a tournament. */
+  staff: StaffMember[];
 };
+
+export type StaffMember = { id: string; name: string };
 
 export type SeatOffer = {
   name: string;

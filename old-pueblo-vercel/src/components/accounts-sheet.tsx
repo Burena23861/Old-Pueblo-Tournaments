@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { act } from "@/components/act";
 import { Button, Field, Sheet } from "@/components/ui";
-import { amIAdmin, deleteAccount, listAccounts, resetPassword, type AdminAccount } from "@/lib/opt/admin";
+import { amIAdmin, deleteAccount, listAccounts, resetPassword, setApproval, type AdminAccount } from "@/lib/opt/admin";
 
 /** Header button + sheet that only the site admin sees. */
 export function AdminAccounts() {
@@ -60,21 +60,27 @@ function AccountList() {
   return (
     <div>
       <p className="text-sm leading-relaxed text-muted">
-        {accounts.length} {accounts.length === 1 ? "account" : "accounts"}, newest first. Only you can see this.
+        {accounts.length} {accounts.length === 1 ? "account" : "accounts"}, newest first. Only you can see this. Approved
+        accounts share one desk and can see and change everything on it.
       </p>
       <ul className="mt-3 divide-y divide-line">
         {accounts.map((account) => (
           <li key={account.id} className="py-3">
             <p className="font-medium text-fg">
               {account.name || "No name"}
-              {account.isYou ? <span className="ml-2 text-xs font-normal text-subtle">You · admin</span> : null}
+              {account.isYou ? (
+                <span className="ml-2 text-xs font-normal text-subtle">You · admin</span>
+              ) : account.approved ? (
+                <span className="ml-2 text-xs font-normal text-ok">Approved</span>
+              ) : (
+                <span className="ml-2 text-xs font-normal text-warn">Waiting for approval</span>
+              )}
             </p>
             <p className="break-all text-sm text-muted">{account.email}</p>
             <p className="mt-1 text-xs leading-relaxed text-subtle">
               Created {day(account.createdAt)} · Last active {day(account.lastActiveAt)}
               <br />
-              {account.signedInDevices} signed-in {account.signedInDevices === 1 ? "device" : "devices"} ·{" "}
-              {account.tournaments} {account.tournaments === 1 ? "tournament" : "tournaments"}
+              {account.signedInDevices} signed-in {account.signedInDevices === 1 ? "device" : "devices"}
             </p>
 
             {resetFor === account.id ? (
@@ -117,8 +123,8 @@ function AccountList() {
             ) : deleteFor === account.id ? (
               <div className="mt-3 rounded-2xl border border-danger/40 p-3">
                 <p className="text-sm leading-relaxed text-fg">
-                  Delete {account.email}? This also deletes their {account.tournaments}{" "}
-                  {account.tournaments === 1 ? "tournament" : "tournaments"}, players and scores. It can't be undone.
+                  Delete {account.email}? They can no longer sign in. Tournaments, players and scores on the shared desk
+                  stay. This can't be undone.
                 </p>
                 <div className="mt-2 flex gap-2">
                   <Button
@@ -140,6 +146,40 @@ function AccountList() {
               </div>
             ) : (
               <div className="mt-2 flex flex-wrap gap-2">
+                {account.isYou ? null : account.approved ? (
+                  <Button
+                    variant="ghost"
+                    className="h-11 px-3 text-sm"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      await act(
+                        () => setApproval({ data: { userId: account.id, approved: false } }),
+                        load,
+                        `${account.email} can no longer use the desk`,
+                      );
+                      setBusy(false);
+                    }}
+                  >
+                    Remove access
+                  </Button>
+                ) : (
+                  <Button
+                    disabled={busy}
+                    className="h-11 px-3 text-sm"
+                    onClick={async () => {
+                      setBusy(true);
+                      await act(
+                        () => setApproval({ data: { userId: account.id, approved: true } }),
+                        load,
+                        `${account.email} approved`,
+                      );
+                      setBusy(false);
+                    }}
+                  >
+                    Approve
+                  </Button>
+                )}
                 {account.hasPassword ? (
                   <Button
                     variant="ghost"

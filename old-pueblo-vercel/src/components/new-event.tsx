@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createEvent, pullBcpRoster, updateEvent } from "@/lib/opt/api";
 import { toast } from "sonner";
-import type { DeskEvent, Player } from "@/lib/opt/types";
+import type { DeskEvent, Player, StaffMember } from "@/lib/opt/types";
 import { act } from "@/components/act";
 import { Button, Field, Sheet } from "@/components/ui";
 
@@ -14,29 +14,25 @@ const LOCATIONS = [
   "TGG: Luke AFB",
 ];
 
-const HOSTS = ["Brandon", "Devon", "Taylor", "Alex"];
-
-function hostChoices(players: Player[], current: string) {
-  const judges = players
-    .filter((player) => player.canJudge)
-    .map((player) => player.displayName.trim())
-    .filter((name) => name && !HOSTS.some((host) => host.toLowerCase() === name.toLowerCase()));
-  const extra = [...new Set(judges)].sort((left, right) => left.localeCompare(right));
-  const names = [...HOSTS, ...extra];
+/** Names for "Running the tournament": the approved accounts, plus the saved name if it's no longer one. */
+function hostChoices(staff: StaffMember[], current: string) {
+  const names = [...new Set(staff.map((member) => member.name.trim()).filter(Boolean))].sort((left, right) =>
+    left.localeCompare(right),
+  );
   if (current && !names.some((name) => name.toLowerCase() === current.toLowerCase())) names.unshift(current);
   return names;
 }
 
 function HostField({
   value,
-  players,
+  staff,
   onChange,
 }: {
   value: string;
-  players: Player[];
+  staff: StaffMember[];
   onChange: (value: string) => void;
 }) {
-  const names = hostChoices(players, value);
+  const names = hostChoices(staff, value);
   return (
     <label className="block text-sm font-medium text-muted">
       Running the tournament
@@ -56,6 +52,50 @@ function HostField({
   );
 }
 
+/** Tick any number of judges, chosen from players marked Judge. */
+function JudgesField({
+  value,
+  players,
+  onChange,
+}: {
+  value: string[];
+  players: Player[];
+  onChange: (value: string[]) => void;
+}) {
+  const judges = players
+    .filter((player) => player.canJudge || value.includes(player.id))
+    .sort((left, right) => left.displayName.localeCompare(right.displayName));
+  return (
+    <fieldset>
+      <legend className="text-sm font-medium text-muted">Judges</legend>
+      {judges.length === 0 ? (
+        <p className="mt-1.5 text-sm text-subtle">
+          No judges yet. Tick Judge on a player's sheet in Players to list them here.
+        </p>
+      ) : (
+        <div className="mt-1.5 flex flex-wrap gap-2">
+          {judges.map((player) => {
+            const on = value.includes(player.id);
+            return (
+              <button
+                key={player.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => onChange(on ? value.filter((id) => id !== player.id) : [...value, player.id])}
+                className={`h-11 rounded-xl border px-3 text-sm ${
+                  on ? "border-transparent bg-fg font-medium text-bg" : "border-line text-muted"
+                }`}
+              >
+                {player.displayName}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
 const GAMES = [
   "Warhammer 40,000",
   "Age of Sigmar",
@@ -70,12 +110,14 @@ export function NewEvent({
   open,
   onOpenChange,
   players,
+  staff,
   refresh,
   onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   players: Player[];
+  staff: StaffMember[];
   refresh: () => void;
   onCreated: (id: string) => void;
 }) {
@@ -85,6 +127,7 @@ export function NewEvent({
   const [customPlace, setCustomPlace] = useState("");
   const [game, setGame] = useState("Warhammer 40,000");
   const [host, setHost] = useState("");
+  const [judgeIds, setJudgeIds] = useState<string[]>([]);
   const [registrationCap, setRegistrationCap] = useState("32");
   const [roundHours, setRoundHours] = useState("2.5");
   const [roundCount, setRoundCount] = useState("5");
@@ -106,6 +149,7 @@ export function NewEvent({
                   name,
                   venue,
                   host,
+                  judgeIds,
                   game,
                   startsOn,
                   registrationCap: Number(registrationCap),
@@ -137,6 +181,7 @@ export function NewEvent({
           setCustomPlace("");
           setBcp("");
           setHost("");
+          setJudgeIds([]);
           onCreated(created.id);
           onOpenChange(false);
         }}
@@ -201,7 +246,8 @@ export function NewEvent({
             required
           />
         </div>
-        <HostField value={host} players={players} onChange={setHost} />
+        <HostField value={host} staff={staff} onChange={setHost} />
+        <JudgesField value={judgeIds} players={players} onChange={setJudgeIds} />
         <Field
           label="Best Coast Pairings"
           value={bcp}
@@ -223,12 +269,14 @@ export function EditEvent({
   onOpenChange,
   event,
   players,
+  staff,
   refresh,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   event: DeskEvent;
   players: Player[];
+  staff: StaffMember[];
   refresh: () => void;
 }) {
   const [name, setName] = useState(event.name);
@@ -237,6 +285,7 @@ export function EditEvent({
   const [customPlace, setCustomPlace] = useState(LOCATIONS.includes(event.venue) ? "" : event.venue);
   const [game, setGame] = useState(event.game);
   const [host, setHost] = useState(event.host);
+  const [judgeIds, setJudgeIds] = useState<string[]>(event.judgeIds);
   const [registrationCap, setRegistrationCap] = useState(String(event.registrationCap));
   const [roundHours, setRoundHours] = useState(String(Math.round((event.roundMinutes / 60) * 100) / 100));
   const [roundCount, setRoundCount] = useState(String(event.roundCount));
@@ -250,6 +299,7 @@ export function EditEvent({
     setCustomPlace(LOCATIONS.includes(event.venue) ? "" : event.venue);
     setGame(event.game);
     setHost(event.host);
+    setJudgeIds(event.judgeIds);
     setRegistrationCap(String(event.registrationCap));
     setRoundHours(String(Math.round((event.roundMinutes / 60) * 100) / 100));
     setRoundCount(String(event.roundCount));
@@ -271,6 +321,7 @@ export function EditEvent({
                   name,
                   venue,
                   host,
+                  judgeIds,
                   game,
                   startsOn,
                   registrationCap: Number(registrationCap),
@@ -316,7 +367,8 @@ export function EditEvent({
             <option key={item} value={item} />
           ))}
         </datalist>
-        <HostField value={host} players={players} onChange={setHost} />
+        <HostField value={host} staff={staff} onChange={setHost} />
+        <JudgesField value={judgeIds} players={players} onChange={setJudgeIds} />
         <div className="grid grid-cols-2 gap-2">
           <Field
             label="Player cap"
