@@ -3,6 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gavel, LayoutDashboard, ListOrdered, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { UserButton } from "@/lib/auth/gates";
+import { signOut } from "@/lib/auth/client";
+import { PENDING_APPROVAL } from "@/lib/opt/admin-email";
+import { Button } from "@/components/ui";
 import { AdminAccounts } from "@/components/accounts-sheet";
 import { useCurrentUser } from "@/lib/auth/use-current-user";
 import { checkInTo, endClock, loadDesk, markWarning } from "@/lib/opt/api";
@@ -75,6 +78,29 @@ export function Console() {
         }
       });
   }, [user, query.isPending, refresh]);
+
+  if (!desk && query.error?.message === PENDING_APPROVAL) {
+    // Signed up but not approved yet. The desk keeps checking every few seconds,
+    // so it opens by itself once the organizer approves the account.
+    return (
+      <main className="mx-auto min-h-dvh max-w-3xl px-4 py-8">
+        <Mark className="size-16" />
+        <p className="mt-4 text-sm text-muted">Old Pueblo</p>
+        <h1 className="mt-2 font-display text-4xl text-fg">Waiting for approval</h1>
+        <p className="mt-3 max-w-prose text-base leading-relaxed text-muted">
+          Your account is set up. The organizer needs to approve it before you can use the desk. This page opens the
+          desk by itself as soon as they do.
+        </p>
+        <Button
+          variant="ghost"
+          className="mt-6"
+          onClick={() => signOut().catch(() => toast.error("Couldn't sign out. Try again."))}
+        >
+          Sign out
+        </Button>
+      </main>
+    );
+  }
 
   if (query.isPending || !desk) {
     return (
@@ -166,7 +192,7 @@ export function Console() {
           ))}
         </ul>
       </nav>
-      <NewEvent open={adding} onOpenChange={setAdding} players={desk.players} refresh={refresh} onCreated={setEventId} />
+      <NewEvent open={adding} onOpenChange={setAdding} players={desk.players} staff={desk.staff} refresh={refresh} onCreated={setEventId} />
     </div>
   );
 }

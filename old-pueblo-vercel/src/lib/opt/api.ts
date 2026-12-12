@@ -116,6 +116,32 @@ async function db() {
   return getSql();
 }
 
+function judgeList(value: unknown): string[] {
+  try {
+    const parsed = JSON.parse(text(value) || "[]") as unknown;
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Up to 20 distinct player ids, from a create/update request. */
+function judgeInput(value: unknown): string[] {
+  if (value == null) return [];
+  if (!Array.isArray(value)) throw new Error("Pick judges from the list");
+  const ids = [...new Set(value.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 80))];
+  if (ids.length > 20) throw new Error("Pick up to 20 judges");
+  return ids;
+}
+
+/** Keep only judge ids that are players on this desk. */
+async function knownPlayers(sql: Sql, userId: string, ids: string[]) {
+  if (!ids.length) return [];
+  const rows = await sql<{ id: string }>`select id from players where user_id = ${userId} and id = any(${ids}::text[])`;
+  const found = new Set(rows.map((row) => row.id));
+  return ids.filter((id) => found.has(id));
+}
+
 function mapEvent(row: Record<string, unknown>): DeskEvent {
   return {
     id: text(row.id),
@@ -142,6 +168,7 @@ function mapEvent(row: Record<string, unknown>): DeskEvent {
       ? text(row.clock_kind)
       : "round") as ClockKind,
     breakMinutes: Math.max(1, num(row.break_minutes) || 60),
+    judgeIds: judgeList(row.judge_ids),
     awards: {
       winner: text(row.award_winner),
       second: text(row.award_second),
@@ -378,7 +405,15 @@ export const loadDesk = createServerFn({ method: "GET" })
         signedInAt: iso(row.signed_in_at) ?? "",
       }),
     );
-    return { events, players, registrations, models, matches, infractions, notices, rounds, logins };
+    const staff = (
+      await sql<{ id: string; name: string; email: string }>`
+        select u.id, u.name, u.email from "user" u
+        where u.id = ${userId}
+          or exists (select 1 from desk_access d where d.user_id = u.id and d.approved)
+        order by lower(u.name)
+      `
+    ).map((row) => ({ id: row.id, name: text(row.name).trim() || text(row.email).split("@")[0] }));
+    return { events, players, registrations, models, matches, infractions, notices, rounds, logins, staff };
   });
 
 export const checkInTo = createServerFn({ method: "POST" })
@@ -387,7 +422,7 @@ export const checkInTo = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const sql = await db();
     const account = await sql<Record<string, unknown>>`
-      select "name" as name, "email" as email from "user" where "id" = ${context.userId} limit 1
+      select "name" as name, "email" as email from "user" where "id" = ${context.accountId} limit 1
     `;
     const email = text(account[0]?.email);
     const name = data.name || text(account[0]?.name) || "Tournament organizer";
@@ -1834,19 +1869,21 @@ export const createEvent = createServerFn({ method: "POST" })
       registrationCap: cap,
       roundMinutes: minutes,
       roundCount: rounds,
+      judgeIds: judgeInput(body.judgeIds),
     };
   })
   .handler(async ({ context, data }) => {
     const sql = await db();
     const id = uid("ev");
+    const judges = JSON.stringify(await knownPlayers(sql, context.userId, data.judgeIds));
     await sql`
       insert into events (
         id, user_id, name, game, venue, host, starts_on, registration_cap, status, round_minutes, round_count,
-        current_round, timer_status, floor_code, cast_token
+        current_round, timer_status, floor_code, cast_token, judge_ids
       ) values (
         ${id}, ${context.userId}, ${data.name}, ${data.game}, ${data.venue}, ${data.host},
         ${data.startsOn}, ${data.registrationCap}, ${"upcoming"}, ${data.roundMinutes}, ${data.roundCount}, ${0}, ${"idle"},
-        ${codeFrom(`${context.userId}:${id}`)}, ${tokenFrom(`${context.userId}:${id}`)}
+        ${codeFrom(`${context.userId}:${id}`)}, ${tokenFrom(`${context.userId}:${id}`)}, ${judges}
       )
     `;
     return { id };
@@ -1883,12 +1920,14 @@ export const updateEvent = createServerFn({ method: "POST" })
       registrationCap: cap,
       roundMinutes: minutes,
       roundCount: rounds,
+      judgeIds: judgeInput(body.judgeIds),
     };
   })
   .handler(async ({ context, data }) => {
     const sql = await db();
     const event = await mustEvent(sql, context.userId, data.eventId);
     if (text(event.status) === "complete") throw new Error("This tournament is closed.");
+    const judges = JSON.stringify(await knownPlayers(sql, context.userId, data.judgeIds));
     if (data.roundCount < num(event.current_round)) {
       throw new Error(`This tournament is already on round ${num(event.current_round)}.`);
     }
@@ -1908,7 +1947,8 @@ export const updateEvent = createServerFn({ method: "POST" })
           starts_on = ${data.startsOn},
           registration_cap = ${data.registrationCap},
           round_minutes = ${data.roundMinutes},
-          round_count = ${data.roundCount}
+          round_count = ${data.roundCount},
+          judge_ids = ${judges}
       where id = ${data.eventId} and user_id = ${context.userId}
     `;
     return { ok: true };

@@ -42,6 +42,10 @@ export const authMiddleware = createMiddleware({ type: "function" })
     const { requireUserId } = await import("./verify.server");
     // Reject scripted cross-site/sibling requests before touching per-user data.
     assertSameSiteRequest();
-    const userId = await requireUserId(context.bearerToken);
-    return next({ context: { userId } });
+    const { deskFor } = await import("./desk.server");
+    // accountId: who is signed in. userId: the shared desk every query reads and
+    // writes (the admin's id), refused for accounts the admin hasn't approved.
+    const accountId = await requireUserId(context.bearerToken);
+    const userId = await deskFor(accountId);
+    return next({ context: { userId, accountId } });
   });

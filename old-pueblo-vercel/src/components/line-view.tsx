@@ -158,9 +158,18 @@ function TournamentDetail({
         </div>
         <p className="mt-2 text-sm text-muted">
           {waiting.length} waiting · {dropped.length} dropped · {event.roundCount} rounds
-          {event.host ? ` · ${event.host}` : ""}
+          {event.host ? ` · Run by ${event.host}` : ""}
           {closed ? " · Closed" : ""}
         </p>
+        {event.judgeIds.length ? (
+          <p className="mt-1 text-sm text-muted">
+            Judges:{" "}
+            {event.judgeIds
+              .map((id) => desk.players.find((player) => player.id === id)?.displayName)
+              .filter(Boolean)
+              .join(", ")}
+          </p>
+        ) : null}
         {closed ? (
           <p className="mt-3 text-sm text-subtle">This tournament is closed. Players stay as they are.</p>
         ) : (
@@ -211,7 +220,7 @@ function TournamentDetail({
       </section>
       {closed ? <Awards desk={desk} event={event} refresh={refresh} /> : null}
       {closed ? <RoundResults desk={desk} event={event} /> : null}
-      <EditEvent open={editing} onOpenChange={setEditing} event={event} players={desk.players} refresh={refresh} />
+      <EditEvent open={editing} onOpenChange={setEditing} event={event} players={desk.players} staff={desk.staff} refresh={refresh} />
       <section className="rounded-3xl border border-line bg-surface p-4">
         <h2 className="font-medium text-fg">Best Coast Pairings</h2>
         <p className="mt-1 text-sm leading-relaxed text-muted">
