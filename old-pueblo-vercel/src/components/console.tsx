@@ -192,7 +192,7 @@ export function Console() {
           ))}
         </ul>
       </nav>
-      <NewEvent open={adding} onOpenChange={setAdding} players={desk.players} staff={desk.staff} refresh={refresh} onCreated={setEventId} />
+      <NewEvent open={adding} onOpenChange={setAdding} players={desk.players} refresh={refresh} onCreated={setEventId} />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createEvent, pullBcpRoster, updateEvent } from "@/lib/opt/api";
 import { toast } from "sonner";
-import type { DeskEvent, Player, StaffMember } from "@/lib/opt/types";
+import type { DeskEvent, Player } from "@/lib/opt/types";
 import { act } from "@/components/act";
 import { Button, Field, Sheet } from "@/components/ui";
 
@@ -22,42 +22,21 @@ function splitHosts(value: string) {
     .filter(Boolean);
 }
 
-/** Names for "Running the tournament": the approved accounts, plus any saved name that's no longer one. */
-function hostChoices(staff: StaffMember[], picked: string[]) {
-  const names = [...new Set(staff.map((member) => member.name.trim()).filter(Boolean))].sort((left, right) =>
-    left.localeCompare(right),
-  );
-  for (const name of picked) {
-    if (!names.some((item) => item.toLowerCase() === name.toLowerCase())) names.push(name);
-  }
-  return names;
-}
+/** The TOs who can run an Old Pueblo tournament. */
+const TOS = ["Brandon", "Devon", "Taylor", "Alex"];
 
 /** Tick every TO running the tournament. Saved as "Name, Name". */
-function HostField({
-  value,
-  staff,
-  onChange,
-}: {
-  value: string;
-  staff: StaffMember[];
-  onChange: (value: string) => void;
-}) {
+function HostField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const picked = splitHosts(value);
   const isPicked = (name: string) => picked.some((item) => item.toLowerCase() === name.toLowerCase());
-  const names = hostChoices(staff, picked);
+  // Saved in list order, and only the four TOs: any older name is dropped on save.
   const toggle = (name: string) =>
-    onChange(
-      (isPicked(name) ? picked.filter((item) => item.toLowerCase() !== name.toLowerCase()) : [...picked, name]).join(", "),
-    );
+    onChange(TOS.filter((item) => (item === name ? !isPicked(item) : isPicked(item))).join(", "));
   return (
     <fieldset>
       <legend className="text-sm font-medium text-muted">Running the tournament</legend>
-      {names.length === 0 ? (
-        <p className="mt-1.5 text-sm text-subtle">No approved accounts yet. Approve someone in Accounts to list them here.</p>
-      ) : (
-        <div className="mt-1.5 space-y-1">
-          {names.map((name) => (
+      <div className="mt-1.5 space-y-1">
+          {TOS.map((name) => (
             <label key={name} className="flex h-11 cursor-pointer items-center gap-3 rounded-xl px-1 text-base text-fg">
               <input
                 type="checkbox"
@@ -68,8 +47,7 @@ function HostField({
               {name}
             </label>
           ))}
-        </div>
-      )}
+      </div>
     </fieldset>
   );
 }
@@ -132,14 +110,12 @@ export function NewEvent({
   open,
   onOpenChange,
   players,
-  staff,
   refresh,
   onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   players: Player[];
-  staff: StaffMember[];
   refresh: () => void;
   onCreated: (id: string) => void;
 }) {
@@ -268,7 +244,7 @@ export function NewEvent({
             required
           />
         </div>
-        <HostField value={host} staff={staff} onChange={setHost} />
+        <HostField value={host} onChange={setHost} />
         <JudgesField value={judgeIds} players={players} onChange={setJudgeIds} />
         <Field
           label="Best Coast Pairings"
@@ -291,14 +267,12 @@ export function EditEvent({
   onOpenChange,
   event,
   players,
-  staff,
   refresh,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   event: DeskEvent;
   players: Player[];
-  staff: StaffMember[];
   refresh: () => void;
 }) {
   const [name, setName] = useState(event.name);
@@ -389,7 +363,7 @@ export function EditEvent({
             <option key={item} value={item} />
           ))}
         </datalist>
-        <HostField value={host} staff={staff} onChange={setHost} />
+        <HostField value={host} onChange={setHost} />
         <JudgesField value={judgeIds} players={players} onChange={setJudgeIds} />
         <div className="grid grid-cols-2 gap-2">
           <Field

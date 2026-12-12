@@ -220,7 +220,7 @@ function TournamentDetail({
       </section>
       {closed ? <Awards desk={desk} event={event} refresh={refresh} /> : null}
       {closed ? <RoundResults desk={desk} event={event} /> : null}
-      <EditEvent open={editing} onOpenChange={setEditing} event={event} players={desk.players} staff={desk.staff} refresh={refresh} />
+      <EditEvent open={editing} onOpenChange={setEditing} event={event} players={desk.players} refresh={refresh} />
       <section className="rounded-3xl border border-line bg-surface p-4">
         <h2 className="font-medium text-fg">Best Coast Pairings</h2>
         <p className="mt-1 text-sm leading-relaxed text-muted">
