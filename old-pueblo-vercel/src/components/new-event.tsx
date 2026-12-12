@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createEvent, pullBcpRoster, updateEvent } from "@/lib/opt/api";
 import { toast } from "sonner";
-import type { DeskEvent, Player, StaffMember } from "@/lib/opt/types";
+import type { DeskEvent, Player } from "@/lib/opt/types";
 import { act } from "@/components/act";
 import { Button, Field, Sheet } from "@/components/ui";
 
@@ -14,41 +14,41 @@ const LOCATIONS = [
   "TGG: Luke AFB",
 ];
 
-/** Names for "Running the tournament": the approved accounts, plus the saved name if it's no longer one. */
-function hostChoices(staff: StaffMember[], current: string) {
-  const names = [...new Set(staff.map((member) => member.name.trim()).filter(Boolean))].sort((left, right) =>
-    left.localeCompare(right),
-  );
-  if (current && !names.some((name) => name.toLowerCase() === current.toLowerCase())) names.unshift(current);
-  return names;
+/** The TOs saved on a tournament, stored as one comma-separated name list. */
+function splitHosts(value: string) {
+  return value
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
 }
 
-function HostField({
-  value,
-  staff,
-  onChange,
-}: {
-  value: string;
-  staff: StaffMember[];
-  onChange: (value: string) => void;
-}) {
-  const names = hostChoices(staff, value);
+/** The TOs who can run an Old Pueblo tournament. */
+const TOS = ["Brandon", "Devon", "Taylor", "Alex"];
+
+/** Tick every TO running the tournament. Saved as "Name, Name". */
+function HostField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const picked = splitHosts(value);
+  const isPicked = (name: string) => picked.some((item) => item.toLowerCase() === name.toLowerCase());
+  // Saved in list order, and only the four TOs: any older name is dropped on save.
+  const toggle = (name: string) =>
+    onChange(TOS.filter((item) => (item === name ? !isPicked(item) : isPicked(item))).join(", "));
   return (
-    <label className="block text-sm font-medium text-muted">
-      Running the tournament
-      <select
-        value={value}
-        onChange={(input) => onChange(input.target.value)}
-        className="mt-1.5 h-11 w-full rounded-xl border border-line bg-bg px-3 text-fg"
-      >
-        <option value="">Select</option>
-        {names.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
-    </label>
+    <fieldset>
+      <legend className="text-sm font-medium text-muted">Running the tournament</legend>
+      <div className="mt-1.5 space-y-1">
+          {TOS.map((name) => (
+            <label key={name} className="flex h-11 cursor-pointer items-center gap-3 rounded-xl px-1 text-base text-fg">
+              <input
+                type="checkbox"
+                checked={isPicked(name)}
+                onChange={() => toggle(name)}
+                className="size-5 shrink-0 accent-[var(--color-accent)]"
+              />
+              {name}
+            </label>
+          ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -110,14 +110,12 @@ export function NewEvent({
   open,
   onOpenChange,
   players,
-  staff,
   refresh,
   onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   players: Player[];
-  staff: StaffMember[];
   refresh: () => void;
   onCreated: (id: string) => void;
 }) {
@@ -246,7 +244,7 @@ export function NewEvent({
             required
           />
         </div>
-        <HostField value={host} staff={staff} onChange={setHost} />
+        <HostField value={host} onChange={setHost} />
         <JudgesField value={judgeIds} players={players} onChange={setJudgeIds} />
         <Field
           label="Best Coast Pairings"
@@ -269,14 +267,12 @@ export function EditEvent({
   onOpenChange,
   event,
   players,
-  staff,
   refresh,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   event: DeskEvent;
   players: Player[];
-  staff: StaffMember[];
   refresh: () => void;
 }) {
   const [name, setName] = useState(event.name);
@@ -367,7 +363,7 @@ export function EditEvent({
             <option key={item} value={item} />
           ))}
         </datalist>
-        <HostField value={host} staff={staff} onChange={setHost} />
+        <HostField value={host} onChange={setHost} />
         <JudgesField value={judgeIds} players={players} onChange={setJudgeIds} />
         <div className="grid grid-cols-2 gap-2">
           <Field

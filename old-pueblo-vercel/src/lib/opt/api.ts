@@ -1863,7 +1863,7 @@ export const createEvent = createServerFn({ method: "POST" })
     return {
       name: reqString(body, "name", 80),
       venue: optString(body, "venue", 80),
-      host: optString(body, "host", 80),
+      host: optString(body, "host", 400),
       game: optString(body, "game", 80) || "Warhammer 40,000",
       startsOn: date || null,
       registrationCap: cap,
@@ -1914,7 +1914,7 @@ export const updateEvent = createServerFn({ method: "POST" })
       eventId: reqString(body, "eventId", 80),
       name: reqString(body, "name", 80),
       venue: optString(body, "venue", 80),
-      host: optString(body, "host", 80),
+      host: optString(body, "host", 400),
       game: optString(body, "game", 80) || "Warhammer 40,000",
       startsOn: date || null,
       registrationCap: cap,
