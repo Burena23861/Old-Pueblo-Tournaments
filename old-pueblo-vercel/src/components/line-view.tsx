@@ -158,7 +158,7 @@ function TournamentDetail({
         </div>
         <p className="mt-2 text-sm text-muted">
           {waiting.length} waiting · {dropped.length} dropped · {event.roundCount} rounds
-          {event.host ? ` · Run by ${event.host}` : ""}
+          {event.host ? ` · Run by ${hostNames(event.host)}` : ""}
           {closed ? " · Closed" : ""}
         </p>
         {event.judgeIds.length ? (
@@ -598,4 +598,13 @@ function RoundResults({ desk, event }: { desk: Desk; event: DeskEvent }) {
       )}
     </section>
   );
+}
+
+/** "A", "A & B", "A, B & C" from the saved "A, B, C". */
+function hostNames(value: string) {
+  const names = value
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}` : (names[0] ?? "");
 }

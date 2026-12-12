@@ -14,15 +14,26 @@ const LOCATIONS = [
   "TGG: Luke AFB",
 ];
 
-/** Names for "Running the tournament": the approved accounts, plus the saved name if it's no longer one. */
-function hostChoices(staff: StaffMember[], current: string) {
+/** The TOs saved on a tournament, stored as one comma-separated name list. */
+function splitHosts(value: string) {
+  return value
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
+/** Names for "Running the tournament": the approved accounts, plus any saved name that's no longer one. */
+function hostChoices(staff: StaffMember[], picked: string[]) {
   const names = [...new Set(staff.map((member) => member.name.trim()).filter(Boolean))].sort((left, right) =>
     left.localeCompare(right),
   );
-  if (current && !names.some((name) => name.toLowerCase() === current.toLowerCase())) names.unshift(current);
+  for (const name of picked) {
+    if (!names.some((item) => item.toLowerCase() === name.toLowerCase())) names.push(name);
+  }
   return names;
 }
 
+/** Tick every TO running the tournament. Saved as "Name, Name". */
 function HostField({
   value,
   staff,
@@ -32,23 +43,34 @@ function HostField({
   staff: StaffMember[];
   onChange: (value: string) => void;
 }) {
-  const names = hostChoices(staff, value);
+  const picked = splitHosts(value);
+  const isPicked = (name: string) => picked.some((item) => item.toLowerCase() === name.toLowerCase());
+  const names = hostChoices(staff, picked);
+  const toggle = (name: string) =>
+    onChange(
+      (isPicked(name) ? picked.filter((item) => item.toLowerCase() !== name.toLowerCase()) : [...picked, name]).join(", "),
+    );
   return (
-    <label className="block text-sm font-medium text-muted">
-      Running the tournament
-      <select
-        value={value}
-        onChange={(input) => onChange(input.target.value)}
-        className="mt-1.5 h-11 w-full rounded-xl border border-line bg-bg px-3 text-fg"
-      >
-        <option value="">Select</option>
-        {names.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
-    </label>
+    <fieldset>
+      <legend className="text-sm font-medium text-muted">Running the tournament</legend>
+      {names.length === 0 ? (
+        <p className="mt-1.5 text-sm text-subtle">No approved accounts yet. Approve someone in Accounts to list them here.</p>
+      ) : (
+        <div className="mt-1.5 space-y-1">
+          {names.map((name) => (
+            <label key={name} className="flex h-11 cursor-pointer items-center gap-3 rounded-xl px-1 text-base text-fg">
+              <input
+                type="checkbox"
+                checked={isPicked(name)}
+                onChange={() => toggle(name)}
+                className="size-5 shrink-0 accent-[var(--color-accent)]"
+              />
+              {name}
+            </label>
+          ))}
+        </div>
+      )}
+    </fieldset>
   );
 }
 
